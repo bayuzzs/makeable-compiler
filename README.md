@@ -1,6 +1,6 @@
 # Makeable Compiler
 
-Private Express service untuk mengompilasi trusted Makeable Arduino source menjadi merged ESP32-S3 firmware, mengunggah binary ke private S3-compatible storage, lalu mengembalikan metadata kepada `makeable-api`.
+Private Express service that compiles trusted Makeable Arduino source into merged ESP32-S3 firmware, uploads the binary to private S3-compatible storage, and then returns metadata to `makeable-api`.
 
 ```text
 makeable-api --Bearer--> compiler --PUT--> object storage
@@ -10,14 +10,14 @@ makeable-api --Bearer--> compiler --PUT--> object storage
       └── persists metadata in PostgreSQL
 ```
 
-Compiler tidak mengakses application database dan tidak boleh dipanggil browser. Ia synchronous, stateless, dan hanya menjalankan satu compile per instance.
+The compiler does not access the application database and must not be called by a browser. It is synchronous, stateless, and runs only one compilation at a time per instance.
 
 ## Current API
 
-| Method | Path | Auth | Fungsi |
+| Method | Path | Auth | Function |
 | --- | --- | --- | --- |
-| `GET` | `/healthz` | Tidak | Node process liveness. |
-| `GET` | `/readyz` | Tidak | Arduino core dan storage readiness. |
+| `GET` | `/healthz` | No | Node process liveness. |
+| `GET` | `/readyz` | No | Arduino core and storage readiness. |
 | `POST` | `/v1/compile` | Bearer key | Validate, compile, upload, return metadata. |
 
 Request:
@@ -64,7 +64,7 @@ Response:
 }
 ```
 
-Storage key hanya dikirim ke trusted API. Current Go API kemudian menghapus key tersebut dari browser manifest dan menyediakan authenticated proxy download route. Ia belum memakai customer presigned URL flow.
+The storage key is sent only to the trusted API. The current Go API then removes the key from the browser manifest and provides an authenticated proxy download route. It does not yet use a customer presigned-URL flow.
 
 ## Request limits
 
@@ -73,44 +73,44 @@ Storage key hanya dikirim ke trusted API. Current Go API kemudian menghapus key 
 - allowed extensions: `.ino`, `.c`, `.cpp`, `.h`, `.hpp`, `.s`;
 - maximum combined source: 512 KiB;
 - maximum JSON body: 1 MiB;
-- filename tidak boleh memuat directory/path;
-- FQBN harus sama persis dengan configured FQBN;
-- arbitrary CLI flags, build properties, library downloads, package URLs, dan shell commands tidak diterima.
+- a filename must not contain a directory or path;
+- the FQBN must exactly match the configured FQBN;
+- arbitrary CLI flags, build properties, library downloads, package URLs, and shell commands are not accepted.
 
 ## Compile lifecycle
 
-1. Validate dan normalize request.
+1. Validate and normalize the request.
 
-2. Sort file names dan hitung deterministic build key dari source + toolchain metadata.
+2. Sort file names and calculate a deterministic build key from the source and toolchain metadata.
 
-3. Buat private temporary build directory.
+3. Create a private temporary build directory.
 
-4. Tulis source files; file `.ino` menjadi `sketch.ino`.
+4. Write the source files; the `.ino` file becomes `sketch.ino`.
 
-5. Jalankan `arduino-cli compile` melalui `execFile` dengan timeout dan output limit.
+5. Run `arduino-cli compile` through `execFile` with timeout and output limits.
 
-6. Cari generated `.merged.bin`.
+6. Find the generated `.merged.bin`.
 
-7. Hitung SHA-256 dan upload ke deterministic storage key.
+7. Calculate the SHA-256 hash and upload the binary to a deterministic storage key.
 
-8. Return metadata dan manifest offset `0x0`.
+8. Return metadata and a manifest with offset `0x0`.
 
-9. Hapus temporary directory pada `finally`.
+9. Delete the temporary directory in `finally`.
 
-Compile error dapat mengandung sanitized compiler detail untuk trusted API caller. Source code dan binary tidak ditulis ke application log.
+Compilation errors may include sanitized compiler details for the trusted API caller. Source code and binaries are not written to the application log.
 
 ## Concurrency
 
-Satu process menerima satu compile aktif. Request concurrent menerima:
+One process accepts one active compilation. Concurrent requests receive:
 
 ```http
 503 Service Unavailable
 Retry-After: 5
 ```
 
-dengan code `compiler_busy`.
+with the code `compiler_busy`.
 
-Queue/retry bukan tanggung jawab service ini. Current API belum menghormati `Retry-After` dan belum memiliki durable worker; itu adalah known integration gap.
+Queueing and retries are not the responsibility of this service. The current API honors `Retry-After` for `compiler_busy` and makes up to three attempts, but it does not yet have a durable worker.
 
 ## Structure
 
@@ -118,7 +118,7 @@ Queue/retry bukan tanggung jawab service ini. Current API belum menghormati `Ret
 src/
 ├── index.js       # configuration, dependency wiring, listen, shutdown
 ├── app.js         # Express routes, bearer auth, busy guard, error mapping
-├── compiler.js    # trust-boundary validation dan Arduino CLI
+├── compiler.js    # trust-boundary validation and Arduino CLI
 └── storage.js     # S3 client, readiness, deterministic upload
 test/
 Dockerfile
@@ -132,38 +132,38 @@ npm ci
 npm test
 ```
 
-Current tests mencakup request boundary, auth/health route, dan deterministic storage key. Mereka belum menjalankan Arduino CLI sebenarnya.
+Current tests cover request boundaries, authentication and health routes, and deterministic storage keys. They do not yet run the actual Arduino CLI.
 
 ## Docker smoke compile
 
-Gunakan workspace Compose untuk integration yang paling lengkap:
+Use the workspace Compose configuration for the most complete integration test:
 
 ```bash
 cd /home/bayuzzs/makeable-workspace
 docker compose up --build --detach minio minio-setup compiler
 ```
 
-Kemudian gunakan contoh direct request dari `LOCAL_DEVELOPMENT.md` di root umbrella workspace.
+Then use the direct-request example from `LOCAL_DEVELOPMENT.md` in the umbrella workspace root.
 
-Smoke compile harus dijalankan setelah toolchain/core/library change. Artifact juga harus dites pada physical ESP32-S3 sebelum dipromosikan untuk customer.
+A smoke compile must be run after a toolchain, core, or library change. The artifact must also be tested on a physical ESP32-S3 before it is promoted for customers.
 
 ## Environment
 
 | Variable | Required | Default |
 | --- | --- | --- |
-| `PORT` | Tidak | `8080` |
-| `COMPILER_API_KEY` | Ya | - |
-| `COMPILE_TIMEOUT_MS` | Tidak | `120000` |
-| `ARDUINO_CLI_PATH` | Tidak | `arduino-cli` |
-| `ARDUINO_CLI_VERSION` | Tidak | `1.5.1` |
-| `ESP32_CORE_VERSION` | Tidak | `3.3.8` |
-| `ARDUINO_FQBN` | Tidak | `esp32:esp32:esp32s3` |
-| `ENDPOINT` | Ya | - |
-| `ACCESS_KEY_ID` | Ya | - |
-| `SECRET_ACCESS_KEY` | Ya | - |
-| `BUCKET` | Ya | - |
-| `REGION` | Tidak | `auto` |
-| `BUCKET_URL_STYLE` | Tidak | `virtual` |
+| `PORT` | No | `8080` |
+| `COMPILER_API_KEY` | Yes | - |
+| `COMPILE_TIMEOUT_MS` | No | `120000` |
+| `ARDUINO_CLI_PATH` | No | `arduino-cli` |
+| `ARDUINO_CLI_VERSION` | No | `1.5.1` |
+| `ESP32_CORE_VERSION` | No | `3.3.8` |
+| `ARDUINO_FQBN` | No | `esp32:esp32:esp32s3` |
+| `ENDPOINT` | Yes | - |
+| `ACCESS_KEY_ID` | Yes | - |
+| `SECRET_ACCESS_KEY` | Yes | - |
+| `BUCKET` | Yes | - |
+| `REGION` | No | `auto` |
+| `BUCKET_URL_STYLE` | No | `virtual` |
 
 ## Docker and Railway
 
