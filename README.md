@@ -2,12 +2,26 @@
 
 Private Express service that compiles trusted Makeable Arduino source into merged ESP32-S3 firmware, uploads the binary to private S3-compatible storage, and then returns metadata to `makeable-api`.
 
-```text
-makeable-api --Bearer--> compiler --PUT--> object storage
-      |                     |
-      |                     └── returns build key, storage key,
-      |                         SHA-256, size, toolchain, manifest
-      └── persists metadata in PostgreSQL
+```mermaid
+sequenceDiagram
+    autonumber
+    participant API as makeable-api
+    participant Compiler as makeable-compiler<br/>(Express / Node.js)
+    participant CLI as arduino-cli<br/>(ESP32 Core)
+    participant Storage as Object Storage<br/>(S3 / MinIO)
+    participant DB as PostgreSQL
+
+    API->>Compiler: POST /v1/compile (Bearer Auth, FQBN, Source)
+    activate Compiler
+    Compiler->>CLI: Compile sketch to .merged.bin
+    activate CLI
+    CLI-->>Compiler: Binary artifact
+    deactivate CLI
+    Compiler->>Storage: PUT .merged.bin (Deterministic Storage Key)
+    Storage-->>Compiler: 200 OK
+    Compiler-->>API: Return buildKey, storageKey, SHA-256, size, toolchain, manifest
+    deactivate Compiler
+    API->>DB: Persist firmware build & artifact metadata
 ```
 
 The compiler does not access the application database and must not be called by a browser. It is synchronous, stateless, and runs only one compilation at a time per instance.
