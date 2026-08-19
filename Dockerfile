@@ -28,6 +28,8 @@ RUN apt-get update \
          --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json \
     && arduino-cli core install "esp32:esp32@${ESP32_CORE_VERSION}" \
          --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json \
+    && arduino-cli lib update-index \
+    && arduino-cli lib install "Adafruit NeoPixel" \
     && arduino-cli core list \
     && apt-get purge --yes --auto-remove curl \
     && rm --recursive --force /var/lib/apt/lists/* "$ARDUINO_DIRECTORIES_DOWNLOADS"/*

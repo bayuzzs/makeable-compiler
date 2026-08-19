@@ -181,6 +181,8 @@ A smoke compile must be run after a toolchain, core, or library change. The arti
 
 ## Docker and Railway
 
+For the private AWS ECS deployment used with `makeable-api`, see [AWS_DEPLOYMENT.md](AWS_DEPLOYMENT.md).
+
 Docker image:
 
 - uses Node 24 Bookworm Slim;

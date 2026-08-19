@@ -1,0 +1,167 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Private makeable-compiler service on ECS Fargate
+
+Parameters:
+  ImageIdentifier:
+    Type: String
+  ClusterArn:
+    Type: String
+  PublicSubnetAId:
+    Type: AWS::EC2::Subnet::Id
+  PublicSubnetBId:
+    Type: AWS::EC2::Subnet::Id
+  CompilerSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  NamespaceId:
+    Type: String
+  NamespaceName:
+    Type: String
+    Default: makeable.internal
+  FirmwareBucketName:
+    Type: String
+  StorageCredentialsSecretArn:
+    Type: String
+  ApplicationSecretArn:
+    Type: String
+    Description: Secret JSON containing COMPILER_API_KEY
+  S3Endpoint:
+    Type: String
+
+Resources:
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/makeable-compiler
+      RetentionInDays: 14
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: ReadCompilerSecrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource:
+                  - !Ref ApplicationSecretArn
+                  - !Ref StorageCredentialsSecretArn
+
+  DiscoveryService:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Description: Private DNS record for makeable-compiler
+      DnsConfig:
+        DnsRecords:
+          - TTL: 10
+            Type: A
+        NamespaceId: !Ref NamespaceId
+        RoutingPolicy: MULTIVALUE
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+      Name: makeable-compiler
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Cpu: "1024"
+      Memory: "2048"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ContainerDefinitions:
+        - Name: compiler
+          Image: !Ref ImageIdentifier
+          Essential: true
+          PortMappings:
+            - ContainerPort: 8080
+              Protocol: tcp
+          Environment:
+            - Name: PORT
+              Value: "8080"
+            - Name: COMPILE_TIMEOUT_MS
+              Value: "300000"
+            - Name: ENDPOINT
+              Value: !Ref S3Endpoint
+            - Name: REGION
+              Value: !Ref AWS::Region
+            - Name: BUCKET
+              Value: !Ref FirmwareBucketName
+            - Name: BUCKET_URL_STYLE
+              Value: virtual
+          Secrets:
+            - Name: COMPILER_API_KEY
+              ValueFrom: !Sub "${ApplicationSecretArn}:COMPILER_API_KEY::"
+            - Name: ACCESS_KEY_ID
+              ValueFrom: !Sub "${StorageCredentialsSecretArn}:accessKeyId::"
+            - Name: SECRET_ACCESS_KEY
+              ValueFrom: !Sub "${StorageCredentialsSecretArn}:secretAccessKey::"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: compiler
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - node -e "fetch('http://127.0.0.1:8080/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+            Interval: 30
+            Timeout: 10
+            Retries: 3
+            StartPeriod: 180
+
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - DiscoveryService
+      - LogGroup
+    Properties:
+      Cluster: !Ref ClusterArn
+      DesiredCount: 1
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+        MaximumPercent: 200
+        MinimumHealthyPercent: 0
+      EnableExecuteCommand: false
+      LaunchType: FARGATE
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups:
+            - !Ref CompilerSecurityGroupId
+          Subnets:
+            - !Ref PublicSubnetAId
+            - !Ref PublicSubnetBId
+      PlatformVersion: LATEST
+      ServiceName: makeable-compiler
+      ServiceRegistries:
+        - RegistryArn: !GetAtt DiscoveryService.Arn
+      TaskDefinition: !Ref TaskDefinition
+      Tags:
+        - Key: Project
+          Value: Makeable
+        - Key: Workload
+          Value: Compiler
+
+Outputs:
+  CompilerUrl:
+    Value: !Sub http://makeable-compiler.${NamespaceName}:8080
+  ServiceArn:
+    Value: !Ref Service
