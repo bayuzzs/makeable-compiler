@@ -19,6 +19,12 @@ test("validates the compiler trust boundary", () => {
     () => validateCompileRequest({ files: [{ name: "main.cpp", content: "" }] }),
     (error) => error instanceof ServiceError && error.code === "invalid_sketch",
   );
+  assert.doesNotThrow(() => validateCompileRequest({ files: [{ name: "main.ino", content: "a".repeat(512 * 1024 + 1) }] }));
+  assert.doesNotThrow(() => validateCompileRequest({ files: [{ name: "main.ino", content: "é".repeat(1024 * 1024) }] }));
+  assert.throws(
+    () => validateCompileRequest({ files: [{ name: "main.ino", content: `${"é".repeat(1024 * 1024)}a` }] }),
+    (error) => error instanceof ServiceError && error.statusCode === 413 && error.code === "source_too_large",
+  );
 });
 
 test("sanitizes compile diagnostics without losing the actionable error", () => {
@@ -60,6 +66,21 @@ test("serves health and protects compilation", async (t) => {
   });
   assert.equal(compiled.status, 200);
   assert.deepEqual(await compiled.json(), result);
+
+  const expandedBody = await fetch(`${baseUrl}/v1/compile`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+    body: JSON.stringify({ files: [{ name: "main.ino", content: "a".repeat(1024 * 1024 + 1) }] }),
+  });
+  assert.equal(expandedBody.status, 200);
+
+  const oversizedBody = await fetch(`${baseUrl}/v1/compile`, {
+    method: "POST",
+    headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+    body: JSON.stringify({ files: [{ name: "main.ino", content: "a".repeat(4 * 1024 * 1024) }] }),
+  });
+  assert.equal(oversizedBody.status, 413);
+  assert.equal((await oversizedBody.json()).error.code, "body_too_large");
 });
 
 test("uploads firmware to a deterministic storage key", async () => {

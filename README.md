@@ -85,8 +85,8 @@ The storage key is sent only to the trusted API. The current Go API then removes
 - exactly one `.ino`;
 - maximum 16 source files total;
 - allowed extensions: `.ino`, `.c`, `.cpp`, `.h`, `.hpp`, `.s`;
-- maximum combined source: 512 KiB;
-- maximum JSON body: 1 MiB;
+- maximum combined source: 2 MiB;
+- maximum JSON body: 4 MiB;
 - a filename must not contain a directory or path;
 - the FQBN must exactly match the configured FQBN;
 - arbitrary CLI flags, build properties, library downloads, package URLs, and shell commands are not accepted.

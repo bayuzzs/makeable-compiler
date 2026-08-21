@@ -8,7 +8,7 @@ export function createApp({ apiKey, compile, ready, logger = console }) {
   const app = express();
   let compiling = false;
   app.disable("x-powered-by");
-  app.use(express.json({ limit: "1mb", strict: true }));
+  app.use(express.json({ limit: "4mb", strict: true }));
   app.use((request, response, next) => {
     const startedAt = Date.now();
     response.on("finish", () => {

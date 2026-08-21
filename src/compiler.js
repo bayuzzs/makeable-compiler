@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 const allowedExtensions = new Set([".ino", ".c", ".cpp", ".h", ".hpp", ".s"]);
 const maxFiles = 16;
-const maxSourceBytes = 512 * 1024;
+const maxSourceBytes = 2 * 1024 * 1024;
 const maxCompilerOutputBytes = 2 * 1024 * 1024;
 
 export class ServiceError extends Error {
